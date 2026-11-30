@@ -117,6 +117,11 @@ export default function Footer() {
         <span className={styles.bottomDot}>·</span>
         <span>Bogotá, Colombia</span>
       </div>
+      {/* Titular legal de la marca, tal como figura en la Cámara de Comercio.
+          Meta lo pide visible en el sitio para verificar el negocio. */}
+      <p className={styles.razonSocial}>
+        Parada Bridge es una marca de Parada Technology and Innovation Startup S.A.S. (IA-STIP) · NIT 901.326.607-9
+      </p>
 
       {/* ── Visor del documento en la misma página (se ve también en celular) ── */}
       <VisorLegal doc={docAbierto} onClose={() => setDocAbierto(null)} />

@@ -250,6 +250,23 @@
   color: #c9a84c;
 }
 
+/* Titular legal de la marca: una línea discreta bajo la barra de abajo,
+   pegada a ella (la barra ya trae su propio margen inferior). */
+.razonSocial {
+  position: relative;
+  z-index: 1;
+  margin: -0.9rem auto 0;
+  padding: 0 1rem 1.4rem;
+  max-width: 62rem;
+  font-family: 'Poppins', sans-serif;
+  font-size: 0.64rem;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: #c0afa0;
+  text-align: center;
+  text-wrap: balance;
+}
+
 /* ── RESPONSIVE ───────────────────────────────────────────────── */
 @media (max-width: 960px) {
   .footer { padding: 4rem 2.5rem 0; }
