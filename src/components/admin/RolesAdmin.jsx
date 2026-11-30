@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getAuthHeaders } from '../../lib/supabase'
-import { validarCorreo, PASSWORD_RULES, isPasswordValid } from '../../lib/validaciones'
+import { validarCorreo, PASSWORD_RULES, isPasswordValid, validarCelular, normalizarCelular } from '../../lib/validaciones'
 import ConfirmDialog from './ConfirmDialog'
 // Reutiliza la hoja del panel de pagos: misma tabla, mismo buscador y mismos
 // estados vacíos, para que las pestañas del admin se vean iguales.
@@ -39,6 +39,11 @@ const INPUT_MODAL = {
 
 const norm = (s) => (s || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
+// Celular de la cuenta de panel: opcional, pero si se escribe tiene que ser
+// un celular colombiano válido. A ese número llegan los avisos de WhatsApp
+// para administradores (nueva PQR, solicitud de revisión).
+const celularInvalido = (c) => Boolean(c) && validarCelular(c).valid !== true
+
 const nombreDe = (p) =>
   [p.nombre, p.apellido].filter(Boolean).join(' ').trim() || (p.username ? `@${p.username}` : 'Sin nombre')
 
@@ -56,7 +61,7 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
   // incluida la propia y la maestra: lo que no se permite es dejar la
   // plataforma sin ningun superadmin, y de eso se encarga el servidor.
   const [editando, setEditando]   = useState(null)   // perfil en edicion
-  const [edicion, setEdicion]     = useState({ nombre: '', apellido: '', username: '', email: '', password: '' })
+  const [edicion, setEdicion]     = useState({ nombre: '', apellido: '', username: '', email: '', password: '', telefono: '' })
   const [edError, setEdError]     = useState('')
   const [edBusy, setEdBusy]       = useState(false)
   const [borrando, setBorrando]   = useState(null)   // perfil a borrar
@@ -69,7 +74,7 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
     try {
       const headers = await getAuthHeaders()
       const res = await fetch(
-        `${SUPABASE_URL}/rest/v1/profiles?select=id,nombre,apellido,username,email,rol,aprobado,es_admin_maestro` +
+        `${SUPABASE_URL}/rest/v1/profiles?select=id,nombre,apellido,username,email,rol,aprobado,es_admin_maestro,telefono` +
         // Solo cuentas de panel: los profesionales y gestores tienen sus
         // propias pestanas y no se gestionan desde aqui.
         `&rol=in.(${ROLES_PANEL.join(',')})&order=nombre.asc.nullslast`,
@@ -89,7 +94,7 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
 
   function abrirEdicion(p) {
     setEdError('')
-    setEdicion({ nombre: p.nombre || '', apellido: p.apellido || '', username: p.username || '', email: p.email || '', password: '' })
+    setEdicion({ nombre: p.nombre || '', apellido: p.apellido || '', username: p.username || '', email: p.email || '', password: '', telefono: p.telefono || '' })
     setEditando(p)
   }
 
@@ -105,6 +110,7 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
     if (validarCorreo(edicion.email.trim()).valid !== true) { setEdError('Escribe un correo válido.'); return }
     // Vacia = se deja la que tenia. Si escribe algo, tiene que cumplir.
     if (edicion.password && !isPasswordValid(edicion.password)) { setEdError('La contraseña nueva no cumple los requisitos.'); return }
+    if (celularInvalido(edicion.telefono)) { setEdError('Revisa el celular (10 dígitos, empieza por 3).'); return }
     setEdBusy(true); setEdError('')
     try {
       const headers = await getAuthHeaders()
@@ -118,6 +124,7 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
           username: u,
           email: edicion.email.trim().toLowerCase(),
           password: edicion.password,
+          telefono: edicion.telefono,
         } }),
       })
       const j = await res.json().catch(() => ({}))
@@ -161,7 +168,7 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
   // deja el perfil aprobado con el rol y manda la contraseña por correo. La
   // contraseña nunca llega al navegador.
   const [crear, setCrear]         = useState(false)
-  const [nuevo, setNuevo]         = useState({ nombre: '', apellido: '', email: '', username: '', password: '', rol: 'admin' })
+  const [nuevo, setNuevo]         = useState({ nombre: '', apellido: '', email: '', username: '', password: '', rol: 'admin', telefono: '' })
   const [crearBusy, setCrearBusy] = useState(false)
   const [crearError, setCrearError] = useState('')
   useEffect(() => {
@@ -184,6 +191,7 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
     if (!/^[a-z0-9._-]+$/.test(usuario)) { setCrearError('El usuario solo admite letras, números, punto, guion y guion bajo.'); return }
     if (!isPasswordValid(nuevo.password)) { setCrearError('La contraseña no cumple los requisitos.'); return }
     if (!['admin', 'superadmin'].includes(nuevo.rol)) { setCrearError('Elige el tipo de cuenta.'); return }
+    if (celularInvalido(nuevo.telefono)) { setCrearError('Revisa el celular (10 dígitos, empieza por 3).'); return }
     setCrearBusy(true); setCrearError('')
     try {
       const headers = await getAuthHeaders()
@@ -195,11 +203,12 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
           username: usuario,
           password: nuevo.password,
           rol: nuevo.rol,
+          telefono: nuevo.telefono,
         } }),
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(j?.error || 'No se pudo crear la cuenta.')
-      setCrear(false); setNuevo({ nombre: '', apellido: '', email: '', username: '', password: '', rol: 'admin' })
+      setCrear(false); setNuevo({ nombre: '', apellido: '', email: '', username: '', password: '', rol: 'admin', telefono: '' })
       const rotulo = nuevo.rol === 'superadmin' ? 'Superadministrador' : 'Administrador'
       flash(j?.sent === false
         ? `${rotulo} creado para ${email}, pero el correo de aviso no salió. Pásale tú los datos de acceso.`
@@ -473,6 +482,12 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
                   onChange={e => { setEdError(''); setEdicion(v => ({ ...v, email: e.target.value })) }} />
               </label>
               <label style={{ display: 'grid', gap: 4, gridColumn: '1 / -1' }}>
+                <span className={styles.perPageLbl}>Celular (WhatsApp)</span>
+                <input style={INPUT_MODAL} type="tel" inputMode="numeric" maxLength={10} value={edicion.telefono}
+                  onChange={e => { setEdError(''); setEdicion(v => ({ ...v, telefono: normalizarCelular(e.target.value) })) }}
+                  placeholder="Aquí le llegan los avisos de administración" />
+              </label>
+              <label style={{ display: 'grid', gap: 4, gridColumn: '1 / -1' }}>
                 <span className={styles.perPageLbl}>Nueva contraseña</span>
                 <input style={INPUT_MODAL} type="text" value={edicion.password} autoComplete="new-password"
                   onChange={e => { setEdError(''); setEdicion(v => ({ ...v, password: e.target.value })) }}
@@ -555,6 +570,12 @@ export default function RolesAdmin({ miId, onChanged, onConteo }) {
                 <span className={styles.perPageLbl}>Correo</span>
                 <input style={INPUT_MODAL} type="email" value={nuevo.email} autoComplete="off"
                   onChange={e => { setCrearError(''); setNuevo(n => ({ ...n, email: e.target.value })) }} placeholder="nombre@paradabridge.com" />
+              </label>
+              <label style={{ display: 'grid', gap: 4, gridColumn: '1 / -1' }}>
+                <span className={styles.perPageLbl}>Celular (WhatsApp)</span>
+                <input style={INPUT_MODAL} type="tel" inputMode="numeric" maxLength={10} value={nuevo.telefono}
+                  onChange={e => { setCrearError(''); setNuevo(n => ({ ...n, telefono: normalizarCelular(e.target.value) })) }}
+                  placeholder="Opcional, para los avisos de administración" />
               </label>
               <label style={{ display: 'grid', gap: 4 }}>
                 <span className={styles.perPageLbl}>Usuario</span>

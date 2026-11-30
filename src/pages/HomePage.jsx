@@ -8,7 +8,15 @@ import Footer from '../components/layout/Footer'
 import WhatsAppButton from '../components/home/WhatsAppButton'
 import { useState, useRef, useEffect, lazy, Suspense } from 'react'
 import { useScroll, useSpring, motion } from 'framer-motion'
+import { useNavigate } from 'react-router-dom'
 import SubNav from '../components/layout/SubNav'
+import { useAuth } from '../context/AuthContext'
+
+// Panel de cada rol (mismo reparto que el menú del Navbar).
+const RUTA_PANEL = {
+  abogado: '/perfil', contador: '/perfil-contador', gestor: '/perfil-gestor',
+  firma: '/perfil-firma', admin: '/admin', superadmin: '/admin',
+}
 
 // Modales de registro/login: solo se montan al hacer clic — lazy para que el
 // visitante público no descargue ~1.200 líneas de formularios + recaptcha.
@@ -79,6 +87,25 @@ export default function HomePage() {
   const [modal, setModal] = useState(null)
   // Registro unificado (abogado / contador / gestor) en un solo modal.
   const [registerOpen, setRegisterOpen] = useState(false)
+
+  // Los botones de los correos y de WhatsApp ("Entrar a Mi Panel", "Ver
+  // Consulta") llegan a /?loginModal=true. Con sesión abierta se va directo a
+  // su panel; sin sesión se abre el inicio de sesión. El parámetro se quita
+  // de la barra para que recargar la página no lo repita.
+  const { user, profile, loading } = useAuth()
+  const navigate = useNavigate()
+  const pideLogin = useRef(new URLSearchParams(window.location.search).get('loginModal') === 'true')
+  useEffect(() => {
+    if (!pideLogin.current || loading) return
+    if (user && !profile) return          // sesión abierta, el perfil aún carga
+    pideLogin.current = false
+    const url = new URL(window.location.href)
+    url.searchParams.delete('loginModal')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+    const ruta = user && RUTA_PANEL[profile?.rol]
+    if (ruta) navigate(ruta)
+    else setModal('login')
+  }, [loading, user, profile, navigate])
 
   return (
     <>

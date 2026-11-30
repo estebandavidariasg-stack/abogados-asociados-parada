@@ -1113,8 +1113,11 @@ function StepCedula({ onNew, onCasos }) {
         <span style={{ textWrap: 'pretty' }}>
           Acepto los{' '}
           <EnlaceLegal doc="terminos" style={{ color:'#6d3c1b', fontWeight:700 }}>términos de uso</EnlaceLegal>
-          {' '}y la{' '}
-          <EnlaceLegal doc="datos" style={{ color:'#6d3c1b', fontWeight:700 }}>política de tratamiento de datos</EnlaceLegal>.
+          {', '}la{' '}
+          <EnlaceLegal doc="datos" style={{ color:'#6d3c1b', fontWeight:700 }}>política de tratamiento de datos</EnlaceLegal>
+          {/* Notificaciones obligatorias (2026-11-30): llegan al celular que
+              deje en el formulario de la consulta. */}
+          {' '}y autorizo que Parada Bridge me envíe los avisos de mi consulta por correo y por WhatsApp.
         </span>
       </label>
 
@@ -4555,7 +4558,7 @@ export default function ChatSection() {
 
             {/* Celular */}
             <div className={styles.field}>
-              <label className={styles.label}>Celular</label>
+              <label className={styles.label}>Celular (WhatsApp)</label>
               {(() => {
                 const v = validarCelular(form.celular)
                 return (

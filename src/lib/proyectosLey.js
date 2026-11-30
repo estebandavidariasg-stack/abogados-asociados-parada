@@ -827,6 +827,8 @@ export function construirVotantes(votosDetalle) {
       correo: v.correo,
       nombre: v.nombre || 'Ciudadano/a',
       cedula: v.cedula || '',
+      // El servidor manda también el resultado por WhatsApp a este número.
+      celular: v.celular || '',
       voto: apoyaMeta(v.apoya).label,
       fecha: v.created_at,
     }))

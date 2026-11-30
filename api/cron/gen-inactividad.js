@@ -14,6 +14,7 @@
 import nodemailer from 'nodemailer'
 import { SUPABASE_URL, serviceHeaders } from '../_lib/adminAuth.js'
 import { renderShell, emailButton, C, FONT_SANS, FONT_SERIF } from '../_lib/emailTemplate.js'
+import { enviarAviso, primerNombre } from '../_lib/whatsapp.js'
 
 const DIA_MS = 24 * 60 * 60 * 1000
 const BARRERA_MS = 4 * 60 * 60 * 1000  // 4h desde que se notificó al profesional
@@ -89,7 +90,7 @@ async function procesarResenas() {
   const ahora = new Date().toISOString()
   const r = await fetch(
     `${SUPABASE_URL}/rest/v1/resenas` +
-    `?estado=eq.pendiente&enviar_despues=lte.${ahora}&select=id,token,nombre,correo&limit=50`,
+    `?estado=eq.pendiente&enviar_despues=lte.${ahora}&select=id,token,nombre,correo,room_id&limit=50`,
     { headers: serviceHeaders() }
   )
   const filas = await r.json().catch(() => null)
@@ -104,6 +105,23 @@ async function procesarResenas() {
         subject: 'Cuéntanos tu opinión sobre nuestra página',
         html: renderResenaEmail({ nombre: f.nombre, token: f.token }),
       })
+      // La misma invitación por WhatsApp si el cliente dejó celular en la
+      // consulta. El botón "Calificar" abre /opinar con su token (elige las
+      // estrellas allí). Nunca lanza.
+      if (f.room_id) {
+        try {
+          const rc = await fetch(
+            `${SUPABASE_URL}/rest/v1/chat_rooms?id=eq.${encodeURIComponent(f.room_id)}&select=client_celular&limit=1`,
+            { headers: serviceHeaders() }
+          )
+          const [sala] = rc.ok ? await rc.json() : []
+          await enviarAviso('opinion_experiencia', {
+            to: sala?.client_celular,
+            params: [primerNombre(f.nombre) || 'cliente'],
+            boton: encodeURIComponent(f.token),
+          })
+        } catch { /* el correo ya salió */ }
+      }
       await fetch(`${SUPABASE_URL}/rest/v1/resenas?id=eq.${f.id}`, {
         method: 'PATCH',
         headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),

@@ -1938,11 +1938,14 @@ export default function RegisterModal({ onClose }) {
                 Acepto los{' '}
                 <EnlaceLegal doc="terminos" className={styles.terminosLink}>términos de uso</EnlaceLegal>,{' '}
                 la{' '}
-                <EnlaceLegal doc="datos" className={styles.terminosLink}>política de tratamiento de datos</EnlaceLegal>{' '}
-                y el{' '}
+                <EnlaceLegal doc="datos" className={styles.terminosLink}>política de tratamiento de datos</EnlaceLegal>,{' '}
+                el{' '}
                 <EnlaceLegal doc={contratoDeRol(rol)} className={styles.terminosLink}>
                   {DOCS_LEGALES[contratoDeRol(rol)].titulo.toLowerCase()}
-                </EnlaceLegal>
+                </EnlaceLegal>{' '}
+                {/* Notificaciones obligatorias (decisión de 2026-11-30): el
+                    permiso para WhatsApp va dentro de esta aceptación. */}
+                y autorizo que Parada Bridge me envíe códigos y avisos por correo y por WhatsApp
               </span>
             </label>
 

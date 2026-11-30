@@ -3,6 +3,9 @@ import crypto from 'node:crypto'
 import { renderEmailHtml, renderShell, infoBox, emailButton, codeBox, em, C, FONT_SERIF, FONT_SANS } from './_lib/emailTemplate.js'
 import { renderTrazabilidadEmail, asuntoTrazabilidad } from './_lib/emailTrazabilidad.js'
 import { getCallerProfile, lawyerAssignedToRoom, esProfesional } from './_lib/adminAuth.js'
+// WhatsApp = copia de cada correo (plan B). Va después del sendMail y nunca
+// lanza: si falla, el correo ya salió y la respuesta no cambia.
+import { enviarAviso, avisarPanel, primerNombre } from './_lib/whatsapp.js'
 
 const ADMIN_NOTIFY_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || 'abogadosyasociados.parada@gmail.com'
 
@@ -46,7 +49,7 @@ async function resolveProfessionalEmail(lawyerId) {
     const url =
       `${SUPABASE_URL}/rest/v1/profiles` +
       `?id=eq.${encodeURIComponent(lawyerId)}` +
-      `&select=email,nombre,apellido,rol,username&limit=1`
+      `&select=email,nombre,apellido,rol,username,telefono&limit=1`
     const res = await fetch(url, {
       headers: {
         apikey:        SUPABASE_SERVICE_ROLE_KEY,
@@ -71,7 +74,7 @@ async function resolveRoomInfo(roomId) {
     const url =
       `${SUPABASE_URL}/rest/v1/chat_rooms` +
       `?id=eq.${encodeURIComponent(roomId)}` +
-      `&select=client_nombre,area_derecho&limit=1`
+      `&select=client_nombre,area_derecho,created_at&limit=1`
     const res = await fetch(url, {
       headers: {
         apikey:        SUPABASE_SERVICE_ROLE_KEY,
@@ -101,6 +104,18 @@ function buildCtaUrl(recipientRole, codigoReferencia) {
     default:
       return SITE_BASE
   }
+}
+
+// {{2}} de la plantilla cuenta_aprobada ("Ya puedes entrar a tu panel y …").
+function siguientePasoAprobacion(rol) {
+  if (rol === 'firma')  return 'registrar a tu Director'
+  if (rol === 'gestor') return 'esperar tu código de gestor'
+  return 'empezar a recibir consultas'
+}
+
+// Saludo de WhatsApp: primer nombre, o el @usuario (gestores sin nombre).
+function saludoDe(p) {
+  return primerNombre(p?.nombre) || (p?.username ? `@${p.username}` : '')
 }
 
 function emailAbogado({ nombreAbogado, nombreCliente, area, ctaUrl }) {
@@ -502,6 +517,66 @@ function svcHeaders(extra = {}) {
   }
 }
 
+// "petición" / "queja" / "reclamo", como va dentro de una frase de WhatsApp.
+function tipoPqrTexto(tipo) {
+  return tipo === 'queja' ? 'queja' : tipo === 'reclamo' ? 'reclamo' : 'petición'
+}
+
+// Fila de la PQR si el radicado existe y se creó hace menos de 15 minutos;
+// si no, null. Ancla en la base los avisos que dispara el cliente anónimo.
+async function pqrReciente(radicado) {
+  const r = String(radicado || '').trim()
+  if (!/^PQR-\d{8}-\d{3,6}$/.test(r) || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null
+  try {
+    const desde = new Date(Date.now() - 15 * 60 * 1000).toISOString()
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/pqr?radicado=eq.${encodeURIComponent(r)}` +
+      `&created_at=gte.${encodeURIComponent(desde)}&select=radicado,tipo,room_id&limit=1`,
+      { headers: svcHeaders() }
+    )
+    const filas = res.ok ? await res.json() : []
+    return Array.isArray(filas) && filas[0] ? filas[0] : null
+  } catch { return null }
+}
+
+// Celular de una cuenta de panel (avisos de administración por WhatsApp).
+// '' lo borra; otra cosa tiene que ser un celular colombiano. Devuelve
+// { ok } o { error } para que el llamador decida si eso bloquea o no.
+function celularPanel(raw) {
+  let d = String(raw ?? '').replace(/\D/g, '')
+  if (d.length > 10 && d.startsWith('57')) d = d.slice(2)
+  if (!d) return { valor: null }
+  return /^3\d{9}$/.test(d) ? { valor: d } : { error: 'Revisa el celular (10 dígitos, empieza por 3).' }
+}
+
+async function guardarCelularPanel(id, valor) {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: svcHeaders({ Prefer: 'return=minimal' }),
+      body: JSON.stringify({ telefono: valor }),
+    })
+    if (!r.ok) console.error('[notify] celular de panel:', r.status, await r.text().catch(() => ''))
+    return r.ok
+  } catch (e) {
+    console.error('[notify] celular de panel:', e?.message || e)
+    return false
+  }
+}
+
+// Celular que el cliente dejó al abrir la consulta (opcional).
+async function celularClienteDeSala(roomId) {
+  if (!roomId || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/chat_rooms?id=eq.${encodeURIComponent(roomId)}&select=client_celular&limit=1`,
+      { headers: svcHeaders() }
+    )
+    const filas = res.ok ? await res.json() : []
+    return (Array.isArray(filas) && filas[0]?.client_celular) || null
+  } catch { return null }
+}
+
 function alegraHeaders() {
   const auth = Buffer.from(`${ALEGRA_EMAIL}:${ALEGRA_TOKEN}`).toString('base64')
   return { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' }
@@ -731,6 +806,10 @@ export default async function handler(req, res) {
         subject,
         html,
       })
+      await enviarAviso('cuenta_aprobada', {
+        to: pro.telefono,
+        params: [saludoDe(pro), siguientePasoAprobacion(pro.rol)],
+      })
       return res.status(200).json({ ok: true, sent: 'account_approved' })
     }
 
@@ -761,6 +840,10 @@ export default async function handler(req, res) {
         to: pro.email,
         subject,
         html,
+      })
+      await enviarAviso('cuenta_aprobada', {
+        to: pro.telefono,
+        params: [saludoDe(pro), siguientePasoAprobacion(pro.rol)],
       })
       return res.status(200).json({ ok: true, sent: 'aprobacion' })
     }
@@ -799,6 +882,9 @@ export default async function handler(req, res) {
       const username = String(data?.username || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '')
       const email    = String(data?.email    || '').trim().toLowerCase()
       const password = String(data?.password || '')
+      // Celular: solo se toca si el formulario lo manda (uno viejo no lo trae).
+      const cel = data && 'telefono' in data ? celularPanel(data.telefono) : null
+      if (cel?.error) return res.status(400).json({ error: cel.error })
 
       if (!nombre) return res.status(400).json({ error: 'El nombre no puede quedar vacío.' })
       if (username.length < 3) {
@@ -862,6 +948,9 @@ export default async function handler(req, res) {
         console.error('[notify] editar_cuenta_panel perfil:', rp.status, j?.message)
         return res.status(500).json({ error: 'El acceso se actualizó, pero el perfil no. Revísalo.' })
       }
+      if (cel && !(await guardarCelularPanel(id, cel.valor))) {
+        return res.status(500).json({ error: 'Se guardó todo menos el celular. Inténtalo de nuevo.' })
+      }
       return res.status(200).json({ ok: true, cambioAcceso: Object.keys(cambiosAuth).length > 0 })
     }
 
@@ -917,6 +1006,10 @@ export default async function handler(req, res) {
       if (!nombre || !EMAIL_RE.test(email) || !rol) {
         return res.status(400).json({ error: 'Faltan datos: nombre, correo válido y rol.' })
       }
+      // Celular opcional (avisos de administración por WhatsApp). Se valida
+      // antes de crear nada para no dejar una cuenta a medias.
+      const cel = celularPanel(data?.telefono)
+      if (cel.error) return res.status(400).json({ error: cel.error })
       // La contrasena la elige el superadmin en el formulario. Se revalida
       // aqui: el navegador no es una frontera de confianza.
       const password = String(data?.password || '')
@@ -971,6 +1064,9 @@ export default async function handler(req, res) {
         const falta = /could not find the function/i.test(String(j?.message || ''))
         return res.status(500).json({ error: falta ? 'Falta aplicar docs/sql/admin-roles-2026-09-17.sql en Supabase.' : 'No se pudo crear el perfil.' })
       }
+      // Si el celular no se guarda la cuenta igual queda bien: se corrige
+      // editándola. No vale la pena deshacer el alta por esto.
+      if (cel.valor) await guardarCelularPanel(user.id, cel.valor)
 
       const { subject, html } = emailCuentaAdmin({
         nombre, email, password, ctaUrl: `${SITE_BASE}/?loginModal=true`,
@@ -1061,6 +1157,8 @@ export default async function handler(req, res) {
         subject,
         html,
       })
+      // Mismo límite que el correo: el throttle de arriba ya cortó las ráfagas.
+      await enviarAviso('mensaje_administrador', { to: pro.telefono, params: [saludoDe(pro)] })
       return res.status(200).json({ ok: true, sent: 'internal_message' })
     }
 
@@ -1085,7 +1183,7 @@ export default async function handler(req, res) {
       try {
         const r = await fetch(
           `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(lawyerId)}` +
-          `&select=id,email,nombre,apellido,username,rol,aprobado&limit=1`,
+          `&select=id,email,nombre,apellido,username,rol,aprobado,telefono&limit=1`,
           { headers: svcHeaders() }
         )
         const rows = await r.json()
@@ -1126,6 +1224,8 @@ export default async function handler(req, res) {
           console.error('[notify] correo de rechazo falló:', e?.message || e)
         }
       }
+      // El perfil ya está en memoria: el aviso sale aunque abajo se borre.
+      await enviarAviso('solicitud_no_aprobada', { to: perfil.telefono, params: [saludoDe(perfil)] })
 
       // Borrado de la cuenta rechazada (perfil + usuario de auth).
       let deleted = false
@@ -1196,6 +1296,13 @@ export default async function handler(req, res) {
         subject,
         html,
       })
+      // WhatsApp a las cuentas de panel. Esta llamada es anónima, así que solo
+      // sale si el radicado existe y la PQR es de los últimos 15 minutos, y con
+      // el tipo leído de la base: nadie puede usarla para mandarles mensajes.
+      const pqrReal = await pqrReciente(radicado)
+      if (pqrReal) {
+        await avisarPanel('admin_nueva_pqr', (c) => [c.nombreSaludo, tipoPqrTexto(pqrReal.tipo), pqrReal.radicado])
+      }
       return res.status(200).json({ ok: true, sent: 'pqr_received' })
     }
 
@@ -1231,7 +1338,7 @@ export default async function handler(req, res) {
       }
 
       const gestor = await svcUno(
-        `profiles?id=eq.${encodeURIComponent(gestorId)}&rol=eq.gestor&select=email,nombre,apellido,username&limit=1`
+        `profiles?id=eq.${encodeURIComponent(gestorId)}&rol=eq.gestor&select=email,nombre,apellido,username,telefono&limit=1`
       )
       if (!gestor?.email) return res.status(200).json({ ok: false, skipped: 'sin_email' })
 
@@ -1250,6 +1357,9 @@ export default async function handler(req, res) {
         subject,
         html,
       })
+      // Sin el código en el texto: Meta rechaza una plantilla de utilidad que
+      // "comparte un código" (lo toma por OTP). El gestor lo ve en su panel.
+      await enviarAviso('gestor_qr_activo', { to: gestor.telefono, params: [saludoDe(gestor)] })
       return res.status(200).json({ ok: true, sent: 'gestor_codigo' })
     }
 
@@ -1265,7 +1375,7 @@ export default async function handler(req, res) {
       try {
         const r = await fetch(
           `${SUPABASE_URL}/rest/v1/pqr?radicado=eq.${encodeURIComponent(radicado)}` +
-          `&select=tipo,mensaje,client_email,created_at&limit=1`,
+          `&select=tipo,mensaje,client_email,client_nombre,room_id,created_at&limit=1`,
           {
             headers: {
               apikey: SUPABASE_SERVICE_ROLE_KEY,
@@ -1277,6 +1387,15 @@ export default async function handler(req, res) {
         fila = Array.isArray(rows) ? rows[0] : null
       } catch (e) {
         console.error('[notify] pqr_radicado lookup falló:', e?.message || e)
+      }
+      // WhatsApp al cliente si dejó celular al abrir la consulta. Va antes del
+      // correo porque un cliente sin correo igual puede tener celular. Esta
+      // llamada es anónima: solo sale para una PQR de los últimos 15 minutos.
+      if (fila && await pqrReciente(radicado)) {
+        await enviarAviso('pqr_radicada', {
+          to: await celularClienteDeSala(fila.room_id),
+          params: [primerNombre(fila.client_nombre) || 'cliente', tipoPqrTexto(fila.tipo), radicado],
+        })
       }
       // Sin fila o sin correo del cliente no hay a quién escribirle; no es un
       // error del usuario (la PQR ya quedó registrada).
@@ -1468,6 +1587,19 @@ export default async function handler(req, res) {
       const sent   = results.filter((x) => x.status === 'fulfilled').length
       const failed = results.filter((x) => x.status === 'rejected').length
 
+      // WhatsApp a quienes dejaron celular al votar (proyectosLey.js lo manda
+      // en cada destinatario). Mismo lote que los correos.
+      const numeroProyecto = String(proyecto.numero || proyecto.nombre || '').slice(0, 120)
+      const estadoTexto = estado === 'aprobado' ? 'aprobado' : 'no aprobado'
+      await Promise.allSettled(
+        lote
+          .filter((r) => r?.celular)
+          .map((r) => enviarAviso('proyecto_resultado', {
+            to: r.celular,
+            params: [primerNombre(r.nombre) || 'ciudadano', numeroProyecto, estadoTexto],
+          }))
+      )
+
       return res.status(200).json({ ok: true, sent, failed })
     }
 
@@ -1582,7 +1714,7 @@ export default async function handler(req, res) {
       }
       if (!gestorId) return res.status(200).json({ ok: false, skipped: 'sin_gestor' })
       const gestor = await svcGetOne(
-        `profiles?id=eq.${encodeURIComponent(gestorId)}&select=email,username,nombre,apellido&limit=1`
+        `profiles?id=eq.${encodeURIComponent(gestorId)}&select=email,username,nombre,apellido,telefono&limit=1`
       )
       if (!gestor?.email) return res.status(200).json({ ok: false, skipped: 'sin_email' })
 
@@ -1633,6 +1765,23 @@ export default async function handler(req, res) {
         subject: asuntoTrazabilidad(payload),
         html: renderTrazabilidadEmail(payload),
       })
+
+      // WhatsApp de la misma etapa. Solo llega aquí si el correo salió (el
+      // dedupe de arriba ya cortó las repeticiones).
+      {
+        const saludo = saludoDe(gestor)
+        const ref = room?.client_nombre ? referido : 'tu referido'
+        const monto = comisionFmt || 'este caso'
+        const AVISO = {
+          inicio:     ['gestor_codigo_usado', [saludo, ref, room?.area_derecho || 'consulta general']],
+          en_curso:   ['gestor_consulta_avanza', [saludo, ref]],
+          cierre:     ['gestor_comision_disponible', [saludo, ref, monto]],
+          pago:       ['gestor_comision_pagada', [saludo, monto, ref]],
+          rechazado:  ['gestor_consulta_rechazada', [saludo, ref]],
+          no_exitoso: ['gestor_consulta_sin_concretar', [saludo, ref]],
+        }[evento]
+        if (AVISO) await enviarAviso(AVISO[0], { to: gestor.telefono, params: AVISO[1] })
+      }
 
       // Sella la etapa en la sala (best-effort; 'pago' es por cobro, no por sala,
       // pero también se sella para que el orden quede registrado).
@@ -1690,6 +1839,16 @@ export default async function handler(req, res) {
         html,
       })
 
+      // Llamada anónima: el WhatsApp solo sale para una sala recién creada
+      // (30 min), así repetir la llamada más tarde no le llena el celular.
+      const creada = room?.created_at ? new Date(room.created_at).getTime() : 0
+      if (creada && Date.now() - creada < 30 * 60 * 1000) {
+        await enviarAviso('nueva_consulta', {
+          to: pro.telefono,
+          params: [saludoDe(pro), room?.client_nombre || 'un cliente', room?.area_derecho || 'consulta general'],
+        })
+      }
+
       return res.status(200).json({ ok: true, sent: 'lawyer' })
     }
 
@@ -1728,6 +1887,10 @@ export default async function handler(req, res) {
         to: pro.email,
         subject,
         html,
+      })
+      await enviarAviso('consulta_sin_atender', {
+        to: pro.telefono,
+        params: [saludoDe(pro), clientNombre || 'un cliente'],
       })
 
       // Ancla la barrera de 4h: sella `notificado_at` en la(s) notificación(es)

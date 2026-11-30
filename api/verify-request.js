@@ -16,6 +16,7 @@ import {
   lawyerAssignedToRoom, getAdminId, esProfesional,
 } from './_lib/adminAuth.js'
 import { sendVerificationEmail } from './_lib/mailer.js'
+import { avisarPanel } from './_lib/whatsapp.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -58,6 +59,22 @@ export default async function handler(req, res) {
       }
     }
   } catch { /* si falla la lectura, se usan los valores por defecto */ }
+
+  // ¿Ya pidió revisión de esta sala en la última hora? Entonces la campanita
+  // y el correo siguen como siempre, pero el WhatsApp a los administradores no
+  // se repite (pulsar "Verificar" varias veces no les llena el celular).
+  let repetida = false
+  try {
+    const desde = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const rv = await fetch(
+      `${SUPABASE_URL}/rest/v1/notificaciones?tipo=eq.verificacion` +
+      `&room_id=eq.${encodeURIComponent(roomId)}&lawyer_id=eq.${encodeURIComponent(caller.id)}` +
+      `&created_at=gte.${encodeURIComponent(desde)}&select=id&limit=1`,
+      { headers: serviceHeaders() },
+    )
+    const filas = rv.ok ? await rv.json() : []
+    repetida = Array.isArray(filas) && filas.length > 0
+  } catch { /* sin el chequeo se avisa igual */ }
 
   // 2) Notificación para la campanita.
   try {
@@ -109,6 +126,11 @@ export default async function handler(req, res) {
     })
   } catch (e) {
     console.error('[verify-request] correo falló:', e?.message || e)
+  }
+
+  // 5) WhatsApp a cada cuenta de panel con celular (nunca lanza).
+  if (!repetida) {
+    await avisarPanel('admin_solicitud_revision', (c) => [c.nombreSaludo, nombreAbogado, cliente])
   }
 
   return res.status(200).json({ ok: true })

@@ -15,6 +15,7 @@
 
 import { SUPABASE_URL, serviceHeaders, getCallerProfile } from './_lib/adminAuth.js'
 import { sendReassignEmail, sendClientReassignEmail } from './_lib/mailer.js'
+import { enviarAviso, primerNombre } from './_lib/whatsapp.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -37,7 +38,7 @@ export default async function handler(req, res) {
   let nuevo = null
   try {
     const r = await fetch(
-      `${SUPABASE_URL}/rest/v1/profiles?id=eq.${newLawyerId}&select=id,nombre,apellido,aprobado,email,rol&limit=1`,
+      `${SUPABASE_URL}/rest/v1/profiles?id=eq.${newLawyerId}&select=id,nombre,apellido,aprobado,email,rol,telefono&limit=1`,
       { headers: serviceHeaders() }
     )
     const [p] = await r.json()
@@ -55,7 +56,7 @@ export default async function handler(req, res) {
   let roomInfo = null // client_email / client_nombre para el correo al cliente
   try {
     const rr = await fetch(
-      `${SUPABASE_URL}/rest/v1/chat_rooms?id=eq.${roomId}&select=tipo_profesional,client_email,client_nombre&limit=1`,
+      `${SUPABASE_URL}/rest/v1/chat_rooms?id=eq.${roomId}&select=tipo_profesional,client_email,client_nombre,client_celular&limit=1`,
       { headers: serviceHeaders() }
     )
     const [rw] = await rr.json()
@@ -146,6 +147,16 @@ export default async function handler(req, res) {
       console.error('[reassign] correo al cliente falló:', e?.message || e)
     }
   }
+
+  // 7c) Los mismos dos avisos por WhatsApp (nunca lanzan; sin celular no mandan).
+  const nombreProfesional = `${nuevo.nombre || ''} ${nuevo.apellido || ''}`.trim() || 'otro profesional'
+  await Promise.allSettled([
+    enviarAviso('consulta_asignada', { to: nuevo.telefono, params: [primerNombre(nuevo.nombre) || 'profesional'] }),
+    enviarAviso('consulta_cambio_profesional', {
+      to: roomInfo?.client_celular,
+      params: [primerNombre(roomInfo?.client_nombre) || 'cliente', nombreProfesional],
+    }),
+  ])
 
   // 8) Marcar la notificación puntual como atendida (best-effort).
   if (notifId) {
