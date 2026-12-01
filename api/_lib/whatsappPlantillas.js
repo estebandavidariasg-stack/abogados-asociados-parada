@@ -19,6 +19,13 @@
 // botones: [{ tipo: 'url', indice: 0, valor }] a enviarPlantilla).
 // Cambiar un texto aprobado = crear una plantilla con otro nombre o editarla
 // en WhatsApp Manager (Meta la vuelve a revisar).
+//
+// 2026-11-30: Meta pasó a MARKETING nueva_consulta, consulta_sin_atender,
+// gestor_consulta_avanza y admin_nueva_pqr (en marketing cuestan más y Meta
+// puede no entregarlas). Se reemplazaron por consulta_recibida,
+// consulta_pendiente_respuesta, gestor_consulta_en_curso y admin_pqr_radicada:
+// mismos datos, contando el hecho, sin "nueva" ni "lo antes posible" (textos
+// aprobados por Esteban). Las viejas siguen en Meta, sin usar.
 // ───────────────────────────────────────────────────────────────────────────
 
 export const IDIOMA_PLANTILLAS = 'es'
@@ -80,11 +87,11 @@ export const PLANTILLAS = {
       ['Laura'],
     ),
   },
-  nueva_consulta: {
+  consulta_recibida: {
     categoria: 'UTILITY',
     params: ['nombre', 'cliente', 'área'],
     componentes: utilidad(
-      'Hola {{1}}, tienes una nueva consulta de {{2}} en el área de {{3}}. Entra a tu panel para atenderla lo antes posible.',
+      'Hola {{1}}, recibiste la consulta de {{2}} sobre {{3}} en Parada Bridge. Queda en tu panel para que la respondas.',
       ['Laura', 'Carlos Pérez', 'Derecho laboral'],
       { texto: 'Ver Consulta', url: PANEL },
     ),
@@ -98,11 +105,11 @@ export const PLANTILLAS = {
       { texto: 'Ver Consulta', url: PANEL },
     ),
   },
-  consulta_sin_atender: {
+  consulta_pendiente_respuesta: {
     categoria: 'UTILITY',
     params: ['nombre', 'cliente'],
     componentes: utilidad(
-      'Hola {{1}}, la consulta de {{2}} lleva más de 24 horas sin respuesta. Entra a tu panel y atiéndela lo antes posible.',
+      'Hola {{1}}, la consulta de {{2}} que tienes asignada sigue pendiente de respuesta desde hace más de 24 horas. Puedes responderla desde tu panel.',
       ['Laura', 'Carlos Pérez'],
       { texto: 'Ver Consulta', url: PANEL },
     ),
@@ -138,11 +145,11 @@ export const PLANTILLAS = {
       ['Andrés', 'Carlos', 'Derecho laboral'],
     ),
   },
-  gestor_consulta_avanza: {
+  gestor_consulta_en_curso: {
     categoria: 'UTILITY',
     params: ['nombre', 'referido'],
     componentes: utilidad(
-      'Hola {{1}}, la consulta de {{2}} ya está siendo atendida por un profesional.',
+      'Hola {{1}}, la consulta de tu referido {{2}} ya está en curso con un profesional de Parada Bridge.',
       ['Andrés', 'Carlos'],
     ),
   },
@@ -219,12 +226,14 @@ export const PLANTILLAS = {
   },
 
   // ── Administradores (a cada cuenta de panel con su celular) ──────────────
-  admin_nueva_pqr: {
+  // {{2}} lleva el artículo ("la petición", "la queja", "el reclamo"): con
+  // "la" fijo en el texto quedaba "la reclamo".
+  admin_pqr_radicada: {
     categoria: 'UTILITY',
-    params: ['nombre', 'tipo (petición/queja/reclamo)', 'radicado'],
+    params: ['nombre', 'tipo con artículo (la petición / la queja / el reclamo)', 'radicado'],
     componentes: utilidad(
-      'Hola {{1}}, llegó una nueva {{2}} con el radicado {{3}}. Entra al panel de administración para revisarla.',
-      ['Ronaldo', 'queja', 'PQR-20261130-001'],
+      'Hola {{1}}, se radicó {{2}} número {{3}} en Parada Bridge y quedó pendiente de revisión en el panel de administración.',
+      ['Ronaldo', 'la queja', 'PQR-20261130-001'],
       { texto: 'Ir al Panel', url: `${SITIO}/admin` },
     ),
   },

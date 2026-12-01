@@ -12,6 +12,9 @@ dist/
 .superpowers/
 .playwright-mcp/
 
+# Video de bienvenida del panel profesional (proyecto Remotion aparte)
+video-panel/
+
 # Previews de correo y PDFs de muestra (artefactos generados)
 .preview-email-*.html
 docs/ejemplo-firmado.pdf

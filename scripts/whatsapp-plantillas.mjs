@@ -11,7 +11,7 @@
          → crea en Meta las que faltan y las deja en revisión. No toca las
            que ya existen (para cambiar un texto aprobado se edita en
            WhatsApp Manager o se crea con otro nombre).
-     node scripts/whatsapp-plantillas.mjs --crear nueva_consulta pqr_radicada
+     node scripts/whatsapp-plantillas.mjs --crear consulta_recibida pqr_radicada
          → solo esas.
 
    Requiere WHATSAPP_TOKEN (usuario del sistema con

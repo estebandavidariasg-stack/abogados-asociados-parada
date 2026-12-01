@@ -521,6 +521,10 @@ function svcHeaders(extra = {}) {
 function tipoPqrTexto(tipo) {
   return tipo === 'queja' ? 'queja' : tipo === 'reclamo' ? 'reclamo' : 'petición'
 }
+// Con su artículo, para "se radicó {{2}} número…" (reclamo es masculino).
+function tipoPqrConArticulo(tipo) {
+  return tipo === 'reclamo' ? 'el reclamo' : `la ${tipoPqrTexto(tipo)}`
+}
 
 // Fila de la PQR si el radicado existe y se creó hace menos de 15 minutos;
 // si no, null. Ancla en la base los avisos que dispara el cliente anónimo.
@@ -1301,7 +1305,7 @@ export default async function handler(req, res) {
       // el tipo leído de la base: nadie puede usarla para mandarles mensajes.
       const pqrReal = await pqrReciente(radicado)
       if (pqrReal) {
-        await avisarPanel('admin_nueva_pqr', (c) => [c.nombreSaludo, tipoPqrTexto(pqrReal.tipo), pqrReal.radicado])
+        await avisarPanel('admin_pqr_radicada', (c) => [c.nombreSaludo, tipoPqrConArticulo(pqrReal.tipo), pqrReal.radicado])
       }
       return res.status(200).json({ ok: true, sent: 'pqr_received' })
     }
@@ -1774,7 +1778,7 @@ export default async function handler(req, res) {
         const monto = comisionFmt || 'este caso'
         const AVISO = {
           inicio:     ['gestor_codigo_usado', [saludo, ref, room?.area_derecho || 'consulta general']],
-          en_curso:   ['gestor_consulta_avanza', [saludo, ref]],
+          en_curso:   ['gestor_consulta_en_curso', [saludo, ref]],
           cierre:     ['gestor_comision_disponible', [saludo, ref, monto]],
           pago:       ['gestor_comision_pagada', [saludo, monto, ref]],
           rechazado:  ['gestor_consulta_rechazada', [saludo, ref]],
@@ -1843,9 +1847,9 @@ export default async function handler(req, res) {
       // (30 min), así repetir la llamada más tarde no le llena el celular.
       const creada = room?.created_at ? new Date(room.created_at).getTime() : 0
       if (creada && Date.now() - creada < 30 * 60 * 1000) {
-        await enviarAviso('nueva_consulta', {
+        await enviarAviso('consulta_recibida', {
           to: pro.telefono,
-          params: [saludoDe(pro), room?.client_nombre || 'un cliente', room?.area_derecho || 'consulta general'],
+          params: [saludoDe(pro), room?.client_nombre || 'un cliente', room?.area_derecho || 'un tema general'],
         })
       }
 
@@ -1888,7 +1892,7 @@ export default async function handler(req, res) {
         subject,
         html,
       })
-      await enviarAviso('consulta_sin_atender', {
+      await enviarAviso('consulta_pendiente_respuesta', {
         to: pro.telefono,
         params: [saludoDe(pro), clientNombre || 'un cliente'],
       })
