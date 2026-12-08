@@ -117,13 +117,17 @@ function sinCredenciales() {
 //   botones     → [{ tipo: 'url' | 'copiar' | 'respuesta', indice: 0, valor: '…' }]
 //                 'copiar' es el botón "Copiar código" de las plantillas de
 //                 autenticación (Meta lo envía como botón url con el código).
+//   video       → URL pública del video del encabezado, si la plantilla lo lleva
 //   componentes → arreglo crudo de Meta, por si algo no lo cubre lo anterior
-export async function enviarPlantilla({ to, nombre, idioma = 'es', parametros = [], botones = [], componentes }) {
+export async function enviarPlantilla({ to, nombre, idioma = 'es', parametros = [], botones = [], video, componentes }) {
   const destino = aE164(to)
   if (!destino) return { ok: false, status: 0, error: `celular inválido: ${to}` }
   if (!whatsappConfigurado()) return sinCredenciales()
   if (!nombre) return { ok: false, status: 0, error: 'plantilla sin nombre' }
   const comps = componentes || [
+    ...(video
+      ? [{ type: 'header', parameters: [{ type: 'video', video: { link: String(video) } }] }]
+      : []),
     ...(parametros.length
       ? [{ type: 'body', parameters: parametros.map((t) => ({ type: 'text', text: String(t) })) }]
       : []),
@@ -189,6 +193,7 @@ export async function enviarAviso(clave, { to, params = [], boton } = {}) {
     idioma: IDIOMA_PLANTILLAS,
     parametros: params.map(parametroSeguro),
     botones: boton != null && boton !== '' ? [{ tipo: 'url', indice: 0, valor: String(boton) }] : [],
+    video: def.video?.url,
   })
 }
 

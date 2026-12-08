@@ -5,7 +5,7 @@ import { renderTrazabilidadEmail, asuntoTrazabilidad } from './_lib/emailTrazabi
 import { getCallerProfile, lawyerAssignedToRoom, esProfesional } from './_lib/adminAuth.js'
 // WhatsApp = copia de cada correo (plan B). Va después del sendMail y nunca
 // lanza: si falla, el correo ya salió y la respuesta no cambia.
-import { enviarAviso, avisarPanel, primerNombre } from './_lib/whatsapp.js'
+import { enviarAviso, avisarPanel, primerNombre, whatsappConfigurado } from './_lib/whatsapp.js'
 
 const ADMIN_NOTIFY_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || 'abogadosyasociados.parada@gmail.com'
 
@@ -783,6 +783,53 @@ export default async function handler(req, res) {
 
     const { type, data, recipientRole, codigoReferencia } = req.body
     const ctaUrl = buildCtaUrl(recipientRole, codigoReferencia)
+
+    // ── Bienvenida por WhatsApp con el video del panel, al terminar el registro ──
+    // La pide RegisterModal con la sesión temporal de quien se acaba de
+    // registrar, al cerrar el paso de documentos. Solo abogado, contador o
+    // firma, sin aprobar, con el perfil creado hace menos de 30 min, y UNA vez
+    // por cuenta: la marca queda en app_metadata del usuario de acceso (sin
+    // columna nueva), para que nadie la use para mandar el video una y otra
+    // vez al celular que registró. No hay correo equivalente: es solo WhatsApp.
+    if (type === 'bienvenida_registro') {
+      const caller = await getCallerProfile(req)
+      if (!esProfesional(caller) || caller.aprobado) {
+        return res.status(401).json({ error: 'No autorizado.' })
+      }
+      if (!whatsappConfigurado()) return res.status(200).json({ ok: true, enviado: false })
+      const rp = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(caller.id)}&select=nombre,username,rol,telefono,created_at`,
+        { headers: svcHeaders() },
+      )
+      const perfil = rp.ok ? (await rp.json().catch(() => []))[0] : null
+      const creado = perfil?.created_at ? new Date(perfil.created_at).getTime() : 0
+      if (!perfil?.telefono || !(Date.now() - creado < 30 * 60 * 1000)) {
+        return res.status(200).json({ ok: true, enviado: false })
+      }
+      const urlUsuario = `${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(caller.id)}`
+      const ru = await fetch(urlUsuario, { headers: svcHeaders() })
+      const usuario = ru.ok ? await ru.json().catch(() => null) : null
+      if (!usuario || usuario.app_metadata?.bienvenida_wa_en) {
+        return res.status(200).json({ ok: true, enviado: false })
+      }
+      // La marca va ANTES del envío: sin ella, dos llamadas seguidas mandarían dos videos.
+      const marca = await fetch(urlUsuario, {
+        method: 'PUT',
+        headers: svcHeaders(),
+        body: JSON.stringify({ app_metadata: { ...usuario.app_metadata, bienvenida_wa_en: new Date().toISOString() } }),
+      })
+      if (!marca.ok) {
+        console.error('[notify] bienvenida_registro: no se pudo marcar la cuenta', marca.status)
+        return res.status(200).json({ ok: true, enviado: false })
+      }
+      // La firma se saluda con su nombre completo ("Hola Lexcorp Abogados", no "Hola Lexcorp").
+      const saludo = perfil.rol === 'firma' ? (perfil.nombre || '').trim() : saludoDe(perfil)
+      const r = await enviarAviso('bienvenida_profesional', {
+        to: perfil.telefono,
+        params: [saludo, perfil.rol === 'contador' ? 'contador' : perfil.rol === 'firma' ? 'firma' : 'abogado'],
+      })
+      return res.status(200).json({ ok: true, enviado: !!r.ok })
+    }
 
     // ── Aviso al profesional cuando el admin aprueba su cuenta ──
     // Acción sensible (suplantable para phishing): exige cuenta de panel.

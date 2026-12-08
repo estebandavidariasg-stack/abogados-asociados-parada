@@ -25,7 +25,14 @@
 // puede no entregarlas). Se reemplazaron por consulta_recibida,
 // consulta_pendiente_respuesta, gestor_consulta_en_curso y admin_pqr_radicada:
 // mismos datos, contando el hecho, sin "nueva" ni "lo antes posible" (textos
-// aprobados por Esteban). Las viejas siguen en Meta, sin usar.
+// aprobados por Esteban). Las viejas se borraron de Meta el 2026-12-01.
+//
+// `video` (solo bienvenida_profesional): la plantilla lleva el video en el
+// encabezado. `archivo` es el que scripts/whatsapp-plantillas.mjs sube a Meta
+// como muestra al crearla; `url` es de donde Meta lo descarga en cada envío
+// (el mismo archivo servido por paradabridge.com desde public/). Para cambiar
+// el video basta con reemplazar ese archivo y desplegar: la plantilla no
+// cambia.
 // ───────────────────────────────────────────────────────────────────────────
 
 export const IDIOMA_PLANTILLAS = 'es'
@@ -69,7 +76,22 @@ export const PLANTILLAS = {
   },
 
   // ── Profesionales ────────────────────────────────────────────────────────
-  // bienvenida_profesional (con video) se crea cuando el video esté listo.
+  // Al terminar el registro (abogado, contador o firma; el gestor no), con el
+  // video del panel arriba del texto. {{2}} = 'abogado' | 'contador' | 'firma',
+  // las mismas palabras de los correos.
+  bienvenida_profesional: {
+    categoria: 'UTILITY',
+    params: ['nombre', 'rol (abogado / contador / firma)'],
+    video: {
+      archivo: 'public/whatsapp/bienvenida-profesional.mp4',
+      url: `${SITIO}/whatsapp/bienvenida-profesional.mp4`,
+    },
+    componentes: utilidad(
+      'Hola {{1}}, gracias por registrarte en Parada Bridge como {{2}}. Tu solicitud ya está en revisión y te avisaremos por aquí cuando sea aprobada. Mientras tanto te dejamos este video con lo que necesitas saber para empezar.',
+      ['Laura', 'abogado'],
+      { texto: 'Conocer Parada Bridge', url: SITIO },
+    ),
+  },
   cuenta_aprobada: {
     categoria: 'UTILITY',
     params: ['nombre', 'siguiente paso'],

@@ -17,6 +17,10 @@
    Requiere WHATSAPP_TOKEN (usuario del sistema con
    whatsapp_business_management) y WHATSAPP_WABA_ID en .env / .env.local.
    Sirve igual para otra empresa: se cambian las variables.
+
+   Plantilla con video en el encabezado (`video` en el catálogo): al crearla
+   se sube el archivo a Meta como muestra (API de subida reanudable de la app;
+   el id de la app sale del propio token, o de WHATSAPP_APP_ID si está).
 ──────────────────────────────────────────────────────────────────────── */
 
 import fs from 'node:fs'
@@ -94,6 +98,39 @@ async function existentes() {
   return mapa
 }
 
+// Sube un archivo con la API de subida reanudable y devuelve el "handle" que
+// Meta pide como ejemplo del encabezado de una plantilla con video o imagen.
+async function subirMuestra(rutaRelativa, tipo) {
+  const archivo = path.join(ROOT, rutaRelativa)
+  if (!fs.existsSync(archivo)) throw new Error(`No existe ${rutaRelativa}`)
+  const bytes = fs.readFileSync(archivo)
+
+  let appId = process.env.WHATSAPP_APP_ID || ''
+  if (!appId) {
+    const d = await graph(`debug_token?input_token=${encodeURIComponent(TOKEN)}`)
+    appId = d.data?.data?.app_id || ''
+    if (!appId) throw new Error('No se pudo saber el id de la app (pon WHATSAPP_APP_ID en .env.local)')
+  }
+
+  const q = new URLSearchParams({ file_name: path.basename(archivo), file_length: String(bytes.length), file_type: tipo })
+  const sesion = await graph(`${appId}/uploads?${q}`, { method: 'POST' })
+  if (!sesion.ok || !sesion.data?.id) {
+    const e = sesion.data?.error || {}
+    throw new Error(`No se abrió la subida (${e.code ?? sesion.status} · ${e.message ?? ''})`)
+  }
+  const res = await fetch(`https://graph.facebook.com/${VERSION}/${sesion.data.id}`, {
+    method: 'POST',
+    headers: { Authorization: `OAuth ${TOKEN}`, file_offset: '0' },
+    body: bytes,
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.h) {
+    const e = data?.error || {}
+    throw new Error(`Meta no recibió el archivo (${e.code ?? res.status} · ${e.message ?? ''})`)
+  }
+  return data.h
+}
+
 const ESTADO = {
   APPROVED: 'aprobada', PENDING: 'en revisión', REJECTED: 'RECHAZADA',
   PAUSED: 'pausada', DISABLED: 'desactivada', IN_APPEAL: 'en apelación',
@@ -118,13 +155,25 @@ for (const nombre of nombres) {
     continue
   }
 
+  let componentes = def.componentes
+  if (def.video) {
+    try {
+      const handle = await subirMuestra(def.video.archivo, 'video/mp4')
+      componentes = [{ type: 'HEADER', format: 'VIDEO', example: { header_handle: [handle] } }, ...componentes]
+    } catch (err) {
+      fallas++
+      console.log(`${nombre.padEnd(32)} NO se creó · ${err.message}`)
+      continue
+    }
+  }
+
   const r = await graph(`${WABA}/message_templates`, {
     method: 'POST',
     body: JSON.stringify({
       name: nombre,
       language: IDIOMA_PLANTILLAS,
       category: def.categoria,
-      components: def.componentes,
+      components: componentes,
     }),
   })
   if (r.ok) {

@@ -936,7 +936,22 @@ export default function RegisterModal({ onClose }) {
       })
       if (!patchRes.ok) throw new Error('No se pudo guardar la información del perfil.')
 
-      // 4. Fin: cerrar la sesión temporal.
+      // 4. Bienvenida por WhatsApp con el video del panel. Va con la sesión
+      //    temporal todavía viva (el servidor sabe quién es por el token) y no
+      //    frena el registro: a los 8 s o ante cualquier error se sigue igual.
+      try {
+        const { Authorization } = await headersCuenta()
+        const ctrl  = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 8000)
+        await fetch('/api/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization },
+          body: JSON.stringify({ type: 'bienvenida_registro' }),
+          signal: ctrl.signal,
+        }).finally(() => clearTimeout(timer))
+      } catch (_) { /* best-effort */ }
+
+      // 5. Fin: cerrar la sesión temporal.
       await supabase.auth.signOut()
       setVerificationStep('done')
     } catch (err) {
